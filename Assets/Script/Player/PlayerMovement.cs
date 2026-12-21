@@ -1,47 +1,96 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(CharacterController))]
+[RequireComponent(typeof(PlayerInputReader))]
 public class PlayerMovement : MonoBehaviour
 {
-    [SerializeField] private float speed = 4f;
+    [SerializeField] private Transform cameraTransform;
+    [SerializeField] private Animator animator;
+    [SerializeField] private float walkSpeed = 1.8f;
+    [SerializeField] private float sprintSpeed = 4f;
     [SerializeField] private float rotationSpeed = 10f;
     [SerializeField] private float gravity = -9.81f;
+    [SerializeField] private float jumpHeight = 1.2f;
+    [SerializeField] private bool checkGround = true;
 
     private CharacterController controller;
+    private PlayerInputReader input;
     private float verticalVelocity;
+    private float currentSpeed;
+    private bool isGrounded;
 
-    private void Awake()
+    void Awake()
     {
         controller = GetComponent<CharacterController>();
+        input = GetComponent<PlayerInputReader>();
     }
 
-    private void Update()
+    void Update()
     {
-        Vector2 input = Vector2.zero;
-        Keyboard kb = Keyboard.current;
-        if (kb != null)
-        {
-            if (kb.wKey.isPressed) input.y += 1f;
-            if (kb.sKey.isPressed) input.y -= 1f;
-            if (kb.dKey.isPressed) input.x += 1f;
-            if (kb.aKey.isPressed) input.x -= 1f;
-        }
+        Vector3 direction = GetMoveDirection();
+        RotateCharacter(direction);
+        Sprint();
+        Jump();
+        MoveCharacter(direction);
+        UpdateAnimator(direction);
+    }
 
-        Vector3 move = new Vector3(input.x, 0f, input.y);
-        if (move.sqrMagnitude > 1f) move.Normalize();
+    private Vector3 GetMoveDirection()
+    {
+        Vector3 forward = cameraTransform.forward;
+        Vector3 right = cameraTransform.right;
+        forward.y = 0f;
+        right.y = 0f;
+        forward.Normalize();
+        right.Normalize();
 
-        if (move.sqrMagnitude > 0.0001f)
-        {
-            Quaternion look = Quaternion.LookRotation(move);
-            transform.rotation = Quaternion.Slerp(transform.rotation, look, rotationSpeed * Time.deltaTime);
-        }
+        Vector3 direction = forward * input.Move.y + right * input.Move.x;
+        return Vector3.ClampMagnitude(direction, 1f);
+    }
 
-        if (controller.isGrounded && verticalVelocity < 0f) verticalVelocity = -2f;
+    private void RotateCharacter(Vector3 direction)
+    {
+        if (direction.sqrMagnitude < 0.001f) return;
+        Quaternion target = Quaternion.LookRotation(direction);
+        transform.rotation = Quaternion.Slerp(transform.rotation, target, 1 - Mathf.Exp(-rotationSpeed * Time.deltaTime));
+    }
+
+    private void Sprint()
+    {
+        currentSpeed = input.Sprint ? sprintSpeed : walkSpeed;
+    }
+
+    private void Jump()
+    {
+        if (!input.ConsumeJump()) return;
+        if (checkGround && !isGrounded) return;
+
+        verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+        animator.SetTrigger("Jump");
+    }
+
+    private void MoveCharacter(Vector3 direction)
+    {
         verticalVelocity += gravity * Time.deltaTime;
 
-        Vector3 velocity = move * speed;
+        Vector3 velocity = direction * currentSpeed;
         velocity.y = verticalVelocity;
-        controller.Move(velocity * Time.deltaTime);
+        CollisionFlags flags = controller.Move(velocity * Time.deltaTime);
+
+        isGrounded = (flags & CollisionFlags.Below) != 0;
+        if (isGrounded && verticalVelocity < 0f)
+            verticalVelocity = -2f;
+        if ((flags & CollisionFlags.Above) != 0 && verticalVelocity > 0f)
+            verticalVelocity = 0f;
+    }
+
+    private void UpdateAnimator(Vector3 direction)
+    {
+        bool isMoving = direction.sqrMagnitude > 0.001f;
+
+        animator.SetBool("isWalking", isMoving);
+        animator.SetBool("isRunning", isMoving && input.Sprint);
+        animator.SetBool("isGrounded", isGrounded);
+        animator.SetBool("isFalling", !isGrounded && verticalVelocity < 0f);
     }
 }

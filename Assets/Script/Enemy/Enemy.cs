@@ -27,6 +27,9 @@ public class Enemy : MonoBehaviour
     [SerializeField] private AbandonCondition abandonCondition = AbandonCondition.B_DistanceToSegment;
     [SerializeField] private float abandonDistance = 10f;
 
+    [Header("Animacion")]
+    [SerializeField] private Animator animator;
+
     [Header("Estado (solo lectura)")]
     [SerializeField] private State state = State.Patrol;
 
@@ -43,6 +46,8 @@ public class Enemy : MonoBehaviour
 
     private void Update()
     {
+        Vector3 previous = transform.position;
+
         switch (state)
         {
             case State.Patrol:
@@ -71,6 +76,16 @@ public class Enemy : MonoBehaviour
                 }
                 break;
         }
+
+        UpdateAnimator((transform.position - previous).sqrMagnitude > 0f);
+    }
+
+    // Envia los parametros al Animator (Monster.controller).
+    private void UpdateAnimator(bool isMoving)
+    {
+        if (animator == null) return;
+        animator.SetBool("isWalking", isMoving);
+        animator.SetBool("isRunning", isMoving && state == State.Chase);
     }
 
     // Patrulla entre A y B.
